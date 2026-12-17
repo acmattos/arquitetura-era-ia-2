@@ -1,0 +1,66 @@
+name: quality-gate
+
+# Roda, em todo push e em todo pull request, o mesmo gate que roda localmente (evals/gate.py).
+# Sem filtro de branches nem de caminhos, e sem pull_request_target: o código do PR roda só com leitura do repositório.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate de qualidade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Versões das ferramentas
+        run: |
+          python3 --version
+          docker --version
+          docker compose version
+
+      # O .env.example é o único arquivo de configuração: não há segredo, a chave só funciona contra o provider-fake.
+      - name: Preparar o ambiente
+        run: cp .env.example .env
+
+      - name: Subir o ambiente (Docker Compose)
+        run: docker compose up -d --build --wait
+        timeout-minutes: 15
+
+      # Mesmo comando do README (Linux). Qualquer código de saída diferente de zero reprova o passo, e portanto o job:
+      # 1 = item em FAIL, 2 = erro de avaliação ou de integridade.
+      - name: Gate de qualidade
+        run: python3 evals/gate.py
+        timeout-minutes: 10
+
+      # Diagnóstico só quando algum passo falhou. Os logs dos serviços não têm o conteúdo de documentos nem de perguntas.
+      - name: Diagnóstico da falha
+        if: failure()
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --tail=200 || true
+
+      # O relatório do gate já sai com CPF e salário mascarados. É enviado também quando o gate reprova.
+      - name: Relatório do gate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-do-gate
+          path: evals/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Encerra só o projeto do desafio, mesmo depois de falha ou cancelamento.
+      - name: Encerrar o ambiente
+        if: always()
+        run: docker compose down -v --remove-orphans
