@@ -139,4 +139,4 @@ A resposta correta existe. Só a ordem das perguntas decide quem recebe o quê.
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0001-...`, chave e política do cache de respostas).
-- Itens da suíte (IDs provisórios, a confirmar na P02): `inc01-exact-isolation`, `inc01-semantic-isolation`. Não regressão: `same-tenant-exact-reuse`, `same-tenant-semantic-reuse`.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc01-exact-isolation`, `inc01-semantic-isolation` (reprovam na baseline). Não regressão, que passam na baseline e protegem o reaproveitamento dentro da empresa: `same-tenant-exact-reuse`, `same-tenant-semantic-reuse`.

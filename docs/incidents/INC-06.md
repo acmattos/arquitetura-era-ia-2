@@ -83,4 +83,4 @@ rótulos "CPF: " e "Salário: ": presentes
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0005-...`, telemetria via Collector, captura por ambiente e redação).
-- Itens da suíte (IDs provisórios, a confirmar na P02 e na P03): `inc06-production-content`, `inc06-production-redaction` (e itens de spans e de `development` acrescentados depois da tag).
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc06-production-content`, `inc06-production-redaction` (reprovam na baseline). Itens de spans, atributos GenAI e de `development` serão acrescentados depois da tag, na P03.

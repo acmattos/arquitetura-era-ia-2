@@ -72,4 +72,4 @@ Na atualização o índice é refeito (a pergunta inédita traz 200,00), mas a p
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0002-...`, reindexação incremental e invalidação dos derivados).
-- Itens da suíte (IDs provisórios, a confirmar na P02): `inc03-revoke-cached`, `inc03-revoke-new`, `inc03-update-cached`.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc03-revoke-cached`, `inc03-revoke-new`, `inc03-update-cached` (reprovam na baseline). Não regressão: `update-reindex-new-question` (a atualização já reindexa para pergunta inédita; passa na baseline).

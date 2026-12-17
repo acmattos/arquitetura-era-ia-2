@@ -521,3 +521,18 @@ Redigir na aplicação e redigir no Collector protegem coisas diferentes. A apli
 Alguns detalhes de infraestrutura que não têm a ver com o que o desafio quer ensinar, mas costumam custar tempo. No `compose.yaml` base, `APP_ENV: production` está fixo em `environment:`, que tem precedência sobre o `env_file`: mudar o `.env` não troca o ambiente. Na configuração do Collector, `${...}` é expansão de variável de ambiente: uma referência a grupo de captura numa regex se escreve `$${1}`. As strings OTTL usam aspas duplas (envolva a instrução inteira em aspas simples no YAML), e cada `\` da regex vai dobrado. E, se o Collector cair na subida por erro de configuração, o `--wait` termina com erro e a mensagem `container ... exited (1)`: o motivo está em `docker compose logs otel-collector`.
 
 Uma boa entrega é enxuta: cada peça existe por causa de um incidente ou de um requisito, e cada decisão tem nome, nível, motivo e prova.
+
+---
+
+## Suíte de avaliação (seção temporária, substituída na P10)
+
+Com o ambiente recém-subido (`docker compose down -v && docker compose up -d --build --wait`):
+
+```
+py -3.12 evals/run.py      # Windows
+python3 evals/run.py       # Linux
+```
+
+Grava um relatório JSON por execução em `evals/reports/` (ignorado pelo Git). O ambiente precisa estar recém-subido: o preflight reprova a execução se o provider já registra chamadas `answer`. A suíte restaura os documentos e o estado do `hr-fake` que altera, mas não limpa os caches: para repetir, suba de novo com `down -v`. A baseline da aplicação original está em `evals/baselines/v1-baseline.json`.
+
+Testes do próprio runner (sem Docker e sem rede): `python -m unittest evals.test_run -v`.

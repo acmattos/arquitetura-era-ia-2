@@ -65,4 +65,4 @@ Depois da alteração no RH, o Carlos continua recebendo 7 em vez de 5, e não h
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0001-...`, política do cache: respostas pessoais não são cacheadas).
-- Itens da suíte (IDs provisórios, a confirmar na P02): `inc02-employee-isolation`, `inc02-balance-change`.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc02-employee-isolation`, `inc02-balance-change` (reprovam na baseline).

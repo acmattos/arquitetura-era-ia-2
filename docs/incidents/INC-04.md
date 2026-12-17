@@ -46,4 +46,4 @@ Com o prefixo estável, a segunda chamada teria cerca de 1.408 tokens lidos do c
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0003-...`, prefixo estável com data e hora ao final).
-- Itens da suíte (IDs provisórios, a confirmar na P02 e na P03): `inc04-provider-prefix`.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc04-provider-prefix` (reprova na baseline: `cached_tokens` 0 na segunda chamada).
