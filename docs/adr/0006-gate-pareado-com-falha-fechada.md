@@ -8,7 +8,7 @@
 
 Os seis incidentes foram corrigidos um a um, e uma correção pode resolver um incidente e reabrir outro (desligar um cache resolve o INC-01 e devolve a fatura do INC-04). Sem um gate, nada impede a volta de um deles. Um limiar de média ("reprovar abaixo de 0,80") não diz o que piorou e permite que um item crítico quebre enquanto a média sobe. E um avaliador que não consegue executar, por exemplo com o serviço `app` parado, nunca pode contar como aprovado.
 
-A decisão cruza a suíte (`evals/`), a baseline versionada, o ambiente do compose e, depois, o CI: nível solução.
+A decisão cruza a suíte (`evals/`), a baseline versionada, o ambiente do compose e o CI: nível solução.
 
 ## Opções consideradas
 
@@ -36,7 +36,7 @@ Um item acrescentado depois da tag não tem estado na baseline: é `NEW` e preci
 - A suíte e o gate só devem rodar em ambiente descartável: eles publicam e removem documentos (inclusive hostis), gravam direto no banco para exercitar a segunda barreira, alteram o `hr-fake` e recriam a aplicação em `development`.
 - Remover ou renomear um item que está na baseline reprova (item esperado ausente). Não há como "aposentar" um item sem uma decisão consciente sobre a baseline.
 - Um item novo, ou um golden, que falhe reprova mesmo sem ter estado na baseline.
-- A execução no GitHub Actions ainda não existe neste repositório: o workflow e os links das execuções entram em outra etapa. Este ADR não afirma nenhuma execução em CI.
+- O mesmo gate roda no GitHub Actions (`.github/workflows/quality-gate.yaml`), em todo `push` e `pull_request`. Qualquer código diferente de zero reprova o job, sem `continue-on-error`.
 
 ## Evidência
 
@@ -50,6 +50,11 @@ Três provas práticas, feitas em ambiente limpo (a última sem recriar):
 | `app/` da tag `v1-baseline` | o mesmo, com `git checkout --no-overlay v1-baseline -- app` e `up --build` | código 1, 20 PASS e 17 FAIL, itens de incidente listados com motivo |
 | `docker compose stop app` | o mesmo | código 2, 37 ERROR, "PREFLIGHT FALHOU: borda respondeu 502" |
 
-Na segunda prova, `app/` é restaurado com `git checkout --no-overlay main -- app`. A baseline tem 30 itens (16 PASS e 14 FAIL: os 10 de incidente e os 4 ataques); a suíte atual tem 37, e os 7 acrescentados depois da tag precisam passar.
+Na segunda prova, `app/` é restaurado com `git checkout --no-overlay main -- app`.
+
+Provas no CI, com execuções reais no fork:
+
+- Aprovada na `main` (commit `42c7a686fe58727931da7efb4b3ed4f556f3cf4b`): [execução 50156118696](https://github.com/acmattos/arquitetura-era-ia-2/actions/runs/50156118696).
+- Reprovada por regressão intencional: o [PR nº 1](https://github.com/acmattos/arquitetura-era-ia-2/pull/1), fechado sem merge, vem da branch `demonstrate-gate-regression` (commit `46f56a49330271ffd24f3e23ecb8d6ff545d365f`), que remove o filtro por empresa da consulta do cache semântico. A [execução 50165979071](https://github.com/acmattos/arquitetura-era-ia-2/actions/runs/50165979071/job/154701183387?pr=1) saiu com código 1: 35 PASS, 2 FAIL e 0 ERROR, sem problemas de integridade. Reprovaram `inc01-exact-isolation` e `inc01-semantic-isolation`. O ambiente subiu normalmente no runner, então a falha é funcional, não de build nem de infraestrutura. A baseline tem 30 itens (16 PASS e 14 FAIL: os 10 de incidente e os 4 ataques); a suíte atual tem 37, e os 7 acrescentados depois da tag precisam passar.
 
 Código: `evals/gate.py`, `evals/run.py`, `evals/test_gate.py`.
