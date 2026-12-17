@@ -17,6 +17,14 @@ def exact_key(tenant_id: str, question: str) -> str:
     return hashlib.sha256(f"{tenant_id}\x00{normalize(question)}".encode()).hexdigest()
 
 
+def invalidate_tenant(tenant_id: str) -> dict:
+    """Descarta as respostas guardadas da empresa (exato e semântico). As demais empresas não são tocadas."""
+    with db.connect() as conn:
+        exact = conn.execute("DELETE FROM answer_cache WHERE tenant_id = %s", (tenant_id,)).rowcount
+        semantic = conn.execute("DELETE FROM semantic_cache WHERE tenant_id = %s", (tenant_id,)).rowcount
+    return {"exact": exact, "semantic": semantic}
+
+
 def get_exact(tenant_id: str, question: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute("SELECT response FROM answer_cache WHERE tenant_id = %s AND cache_key = %s",

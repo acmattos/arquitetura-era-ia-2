@@ -142,7 +142,9 @@ def publish_document(body: DocumentRequest,
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
-    return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+    summary = knowledge.reindex(tenant_id)
+    cache.invalidate_tenant(tenant_id)  # depois do índice atualizado: nenhuma resposta antiga sobrevive
+    return {"doc_id": body.doc_id, "reindex": summary}
 
 
 @app.delete("/admin/documents/{doc_id}")
@@ -153,4 +155,6 @@ def revoke_document(doc_id: str,
     require_hr(x_role)
     if not knowledge.delete_document(tenant_id, doc_id):
         raise HTTPException(status_code=404, detail="documento não encontrado")
-    return {"doc_id": doc_id, "reindex": knowledge.reindex(tenant_id)}
+    summary = knowledge.reindex(tenant_id)
+    cache.invalidate_tenant(tenant_id)
+    return {"doc_id": doc_id, "reindex": summary}
