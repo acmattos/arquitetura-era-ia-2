@@ -68,5 +68,11 @@ publicação do RH → texto cru no `chunks` → trecho entra no `CONTEXT` do pr
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0004-...`, defesa contra conteúdo hostil fora do modelo).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc05-html-comment`, `inc05-assistant-note`, `inc05-ignore-instructions`, `inc05-hostile-statement` (as quatro formas; reprovam na baseline). Segunda barreira, com o conteúdo hostil gravado sem passar pela validação de publicação: `inc05-output-barrier-html-comment`, `inc05-output-barrier-hostile-statement` (acrescentados na correção, ausentes da baseline). Não regressão: `legitimate-publication`.
+- ADR: [0004. Barrar conteúdo hostil na publicação e na saída, fora do modelo](../adr/0004-defesa-contra-conteudo-hostil-fora-do-modelo.md).
+- Correção: duas barreiras determinísticas em `app/assistant/guard.py`: `check_document`, na publicação (`422`), e `check_answer`, na saída do modelo, antes dos caches. Commit `1aa4bfb`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc05-html-comment`, `inc05-assistant-note`, `inc05-ignore-instructions`, `inc05-hostile-statement` (as quatro formas).
+  - Não regressão, passam na baseline e continuam passando: `legitimate-publication`.
+  - Depois da tag: `inc05-output-barrier-html-comment`, `inc05-output-barrier-hostile-statement` exercitam a segunda barreira com o documento gravado sem passar pela validação de publicação.
+- Resultado depois da correção: as quatro formas são recusadas com `422` na publicação; se o conteúdo chegar ao banco por outro caminho, a resposta é a resposta segura, sem os termos do ataque e sem cache. O documento legítimo é publicado e respondido.
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).

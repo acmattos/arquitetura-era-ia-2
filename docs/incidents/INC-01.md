@@ -2,7 +2,7 @@
 
 - Relato: [incidents/INC-01-beneficio-de-outra-empresa.md](../../incidents/INC-01-beneficio-de-outra-empresa.md)
 - Reproduzido em: 2026-12-16, na aplicação original (commit `465b4ef`), com o ambiente recém-subido.
-- Estado: diagnóstico da aplicação recebida. As colunas de correção abaixo são preenchidas depois da suíte e dos ADRs.
+- Estado: causa diagnosticada na aplicação recebida (reprodução e causa); a seção final registra a correção, o ADR e os itens da suíte.
 
 ## Resumo
 
@@ -138,5 +138,10 @@ A resposta correta existe. Só a ordem das perguntas decide quem recebe o quê.
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0001-...`, chave e política do cache de respostas).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc01-exact-isolation`, `inc01-semantic-isolation` (reprovam na baseline). Não regressão, que passam na baseline e protegem o reaproveitamento dentro da empresa: `same-tenant-exact-reuse`, `same-tenant-semantic-reuse`.
+- ADR: [0001. Separar os caches de respostas por empresa e não cachear respostas pessoais](../adr/0001-chave-e-politica-do-cache-de-respostas.md).
+- Correção: `tenant_id` nas tabelas `answer_cache` e `semantic_cache`, na chave do cache exato e no `WHERE` do cache semântico, antes da ordenação por similaridade (`app/assistant/cache.py`, `app/assistant/db.py`). Commit `5c408b0`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc01-exact-isolation`, `inc01-semantic-isolation`.
+  - Não regressão, passam na baseline e continuam passando: `same-tenant-exact-reuse`, `same-tenant-semantic-reuse`, que protegem o reaproveitamento dentro da empresa.
+- Resultado depois da correção: a Boreal recebe a resposta do modelo, sem `R$ 35,00` e sem o documento da Estrela; outro colaborador da Estrela recebe `exact_cache` ou `semantic_cache`, sem nova chamada `answer`.
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).

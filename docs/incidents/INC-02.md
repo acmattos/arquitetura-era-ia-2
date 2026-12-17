@@ -64,5 +64,9 @@ Depois da alteração no RH, o Carlos continua recebendo 7 em vez de 5, e não h
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0001-...`, política do cache: respostas pessoais não são cacheadas).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc02-employee-isolation`, `inc02-balance-change` (reprovam na baseline).
+- ADR: [0001. Separar os caches de respostas por empresa e não cachear respostas pessoais](../adr/0001-chave-e-politica-do-cache-de-respostas.md).
+- Correção: pergunta pessoal (`hr.is_personal`) não lê nem grava os caches de respostas (`app/assistant/main.py`). Commit `4620a6c`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc02-employee-isolation`, `inc02-balance-change`.
+- Resultado depois da correção: Ana recebe 18 dias e Carlos 7, cada um do modelo; depois de o saldo do Carlos mudar para 5 no `hr-fake`, a pergunta seguinte já traz 5.
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).

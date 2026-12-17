@@ -71,5 +71,10 @@ Na atualização o índice é refeito (a pergunta inédita traz 200,00), mas a p
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0002-...`, reindexação incremental e invalidação dos derivados).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc03-revoke-cached`, `inc03-revoke-new`, `inc03-update-cached` (reprovam na baseline). Não regressão: `update-reindex-new-question` (a atualização já reindexa para pergunta inédita; passa na baseline).
+- ADR: [0002. Remover o que sobra do índice e descartar os caches da empresa quando a base muda](../adr/0002-invalidacao-de-derivados-quando-a-base-muda.md).
+- Correção: `reindex` remove os trechos de documentos que não existem mais, e publicar ou remover um documento descarta os dois caches da empresa (`app/assistant/knowledge.py`, `app/assistant/cache.py`, `app/assistant/main.py`). Commit `2d014e9`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc03-revoke-cached`, `inc03-revoke-new`, `inc03-update-cached`.
+  - Não regressão, passam na baseline e continuam passando: `update-reindex-new-question` (a atualização já reindexava para pergunta inédita).
+- Resultado depois da correção: depois da remoção, nem a pergunta já feita nem uma pergunta nova devolve `R$ 80,00` ou cita o documento; depois da atualização, a pergunta já feita traz o valor novo.
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).

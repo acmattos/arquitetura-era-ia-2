@@ -82,5 +82,10 @@ rótulos "CPF: " e "Salário: ": presentes
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0005-...`, telemetria via Collector, captura por ambiente e redação).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/observability.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc06-production-content`, `inc06-production-redaction` (reprovam na baseline). Acrescentados depois da tag, na P03, e que precisam passar: `trace-stages-genai` (spans por etapa e atributos GenAI), `collector-redaction-probe` (redação do Collector, sem a aplicação), `inc06-development-messages`, `inc06-development-redaction-cpf`, `inc06-development-redaction-salary` (ambiente `development`).
+- ADR: [0005. Enviar a telemetria pelo Collector, capturar conteúdo por ambiente e redigir no Collector](../adr/0005-telemetria-via-collector-com-captura-por-ambiente-e-redacao.md).
+- Correção: `otel-collector` como único exportador para o Jaeger, com redação de CPF e salário; captura de conteúdo só em `development`; bloco do colaborador sem CPF e salário quando a pergunta não os menciona (`otel/collector-config.yaml`, `compose.yaml`, `app/assistant/config.py`, `app/assistant/prompt.py`). Commit `56a43da`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc06-production-content`, `inc06-production-redaction`.
+  - Depois da tag: `trace-stages-genai`, `collector-redaction-probe`, `inc06-development-messages`, `inc06-development-redaction-cpf`, `inc06-development-redaction-salary` (acrescentados depois da tag, precisam passar).
+- Resultado depois da correção: em `production` o trace não tem pergunta, mensagens nem resposta; em `development` tem as mensagens enviadas ao modelo; nos dois, a busca por CPF e salário no Jaeger não encontra nada.
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).

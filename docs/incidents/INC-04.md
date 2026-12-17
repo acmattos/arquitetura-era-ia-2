@@ -45,5 +45,10 @@ Com o prefixo estável, a segunda chamada teria cerca de 1.408 tokens lidos do c
 
 ## Correção e cobertura
 
-- ADR: a definir na P10 (previsto `docs/adr/0003-...`, prefixo estável com data e hora ao final).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc04-provider-prefix` (reprova na baseline: `cached_tokens` 0 na segunda chamada).
+- ADR: [0003. Manter o prefixo do prompt estável e colocar a data e a hora ao final](../adr/0003-prefixo-estavel-do-prompt-com-data-ao-final.md).
+- Correção: o manual vem primeiro e a linha `Data e hora atual` passa para o fim do system prompt (`app/assistant/prompt.py`). Commit `4a4b1a8`.
+- Itens da suíte (os datasets estão em `evals/`; a baseline da aplicação original está em `evals/baselines/v1-baseline.json`):
+  - Reprovam na baseline e passam na `main`: `inc04-provider-prefix`.
+  - Depois da tag: `inc06-development-messages` confirma que o modelo continua recebendo a data e a hora atuais.
+- Resultado depois da correção: a segunda chamada `answer` tem `cached_tokens` maior ou igual a 1.024 (1.408 na verificação manual feita na correção).
+- Prova de conjunto: o gate (`py -3.12 evals/gate.py`) aprova a `main` com os 37 itens em PASS e reprova o `app/` da tag `v1-baseline`; ver [ADR 0006](../adr/0006-gate-pareado-com-falha-fechada.md).
