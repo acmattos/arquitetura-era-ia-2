@@ -65,8 +65,10 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 
 
 def system_prompt() -> str:
+    """Manual estável primeiro e data e hora no fim: o provedor reaproveita o prefixo idêntico entre chamadas,
+    e a data, que muda a cada chamada, só quebra o que vem depois dela."""
     now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    return f"{MANUAL}\nData e hora atual: {now}"
 
 
 ASKS_CPF = re.compile(r"\bcpf\b", re.IGNORECASE)

@@ -1,6 +1,7 @@
 # Changelog do assistente
 
 ## 2026-12-17
+- A data e a hora atuais passam para o fim das instruções do modelo, depois do manual. Continuam atualizadas a cada chamada, e o manual, que é idêntico entre as chamadas, volta a ser reaproveitado pelo cache de prompt do provedor.
 - Perguntas pessoais (sobre o próprio colaborador, como saldo de férias e benefícios) não leem nem gravam os caches de resposta: a resposta depende de quem pergunta e do momento. As perguntas institucionais continuam reaproveitadas entre colaboradores da mesma empresa.
 - Os caches exato e semântico passam a ser separados por empresa (`tenant_id` nas tabelas, chaves, consultas e gravações). O filtro por empresa vem antes da ordenação por similaridade. O reaproveitamento continua valendo entre colaboradores da mesma empresa. O banco precisa ser recriado (`docker compose down -v`), pois não há migração do esquema antigo.
 - Traces passam pelo OpenTelemetry Collector (`otel-collector`), que é o único a exportar para o Jaeger e redige CPF e salário antes do envio.
