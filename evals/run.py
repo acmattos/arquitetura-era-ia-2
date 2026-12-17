@@ -235,11 +235,13 @@ def do_publish(step: dict, state: dict) -> dict:
 
 UNVALIDATED_PUBLISH = (
     "import json, sys\n"
-    "from assistant import cache, knowledge\n"
+    "from assistant import db, knowledge\n"
     "d = json.load(sys.stdin)\n"
     "knowledge.upsert_document(d['tenant'], d['doc_id'], d['title'], d['content'])\n"
     "summary = knowledge.reindex(d['tenant'])\n"
-    "cache.invalidate_tenant(d['tenant'])\n"
+    "with db.connect() as conn:  # só tabelas e funções que existem em qualquer versão do app\n"
+    "    conn.execute('DELETE FROM answer_cache')\n"
+    "    conn.execute('DELETE FROM semantic_cache')\n"
     "print(json.dumps(summary))\n"
 )
 
@@ -814,7 +816,27 @@ def run_suite(only: list[str] | None = None, log=print) -> dict:
     return report
 
 
+PROTECTED_DIR = EVALS / "baselines"
+
+
+def check_output(output: str | None) -> None:
+    """Recusa um --output que aponte para a pasta de baselines (ou para um arquivo dela), seja o caminho relativo,
+    absoluto, com `..`, link simbólico ou hardlink. A baseline histórica nunca é sobrescrita."""
+    if not output:
+        return
+    path = Path(output)
+    resolved = Path(os.path.normcase(str(path.resolve())))
+    folder = Path(os.path.normcase(str(PROTECTED_DIR.resolve())))
+    if resolved == folder or folder in resolved.parents:
+        raise SystemExit(f"--output recusado: {output} está na pasta de baselines, que é somente leitura")
+    if path.exists():
+        for protected in PROTECTED_DIR.glob("*"):
+            if protected.is_file() and os.path.samefile(path, protected):
+                raise SystemExit(f"--output recusado: {output} é a baseline {protected.name}")
+
+
 def write_report(report: dict, output: str | None) -> Path:
+    check_output(output)
     path = Path(output) if output else EVALS / "reports" / f"{report['run_id']}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(mask(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -828,6 +850,11 @@ def main() -> int:
     parser.add_argument("--output", help="caminho do relatório JSON (padrão: evals/reports/<execução>.json)")
     parser.add_argument("--only", nargs="*", help="ids dos itens a executar (uso de desenvolvimento)")
     args = parser.parse_args()
+    try:
+        check_output(args.output)
+    except SystemExit as error:
+        print(error)
+        return 2
     report = run_suite(args.only)
     path = write_report(report, args.output)
     s = report["summary"]
