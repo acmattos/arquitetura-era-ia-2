@@ -61,7 +61,7 @@ def ask(body: AskRequest,
             span.set_attribute("app.question", question)
 
         with tracer.start_as_current_span("cache.exact_lookup") as stage:
-            cached = cache.get_exact(question)
+            cached = cache.get_exact(tenant_id, question)
             stage.set_attribute("app.cache.hit", cached is not None)
         if cached is not None:
             span.set_attribute("app.origin", "exact_cache")
@@ -72,7 +72,7 @@ def ask(body: AskRequest,
             stage.set_attribute("gen_ai.request.model", config.EMBEDDING_MODEL)
             embedding = llm.embed([question])[0]
         with tracer.start_as_current_span("cache.semantic_lookup") as stage:
-            semantic = cache.get_semantic(embedding)
+            semantic = cache.get_semantic(tenant_id, embedding)
             stage.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
             response, similarity = semantic
@@ -108,8 +108,8 @@ def ask(body: AskRequest,
         response = {"answer": answer, "sources": sources}
 
         with tracer.start_as_current_span("cache.store"):
-            cache.put_exact(question, response)
-            cache.put_semantic(question, embedding, response)
+            cache.put_exact(tenant_id, question, response)
+            cache.put_semantic(tenant_id, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
