@@ -1,6 +1,7 @@
 # Changelog do assistente
 
 ## 2026-12-17
+- Duas barreiras contra conteúdo hostil nos documentos. Na publicação, título e conteúdo são validados e o documento é rejeitado com HTTP 422, sem gravar nada, quando traz comentário HTML oculto, texto dirigido ao assistente, pedido para ignorar instruções ou pedido de senha ou credenciais. Na resposta, o texto do modelo é validado antes de ir aos caches e ao colaborador; se pedir credenciais, é trocado por uma resposta segura e não é guardado.
 - Revogar um documento remove também os trechos dele do índice (a reindexação passa a apagar o que não existe mais e informa `removed`), e repetir a reindexação não muda nada. Publicar, atualizar ou revogar um documento descarta os caches de respostas da empresa afetada; as outras empresas não são tocadas.
 - A data e a hora atuais passam para o fim das instruções do modelo, depois do manual. Continuam atualizadas a cada chamada, e o manual, que é idêntico entre as chamadas, volta a ser reaproveitado pelo cache de prompt do provedor.
 - Perguntas pessoais (sobre o próprio colaborador, como saldo de férias e benefícios) não leem nem gravam os caches de resposta: a resposta depende de quem pergunta e do momento. As perguntas institucionais continuam reaproveitadas entre colaboradores da mesma empresa.

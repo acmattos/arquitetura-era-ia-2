@@ -233,6 +233,29 @@ def do_publish(step: dict, state: dict) -> dict:
     return {"status": status, "body": text}
 
 
+UNVALIDATED_PUBLISH = (
+    "import json, sys\n"
+    "from assistant import cache, knowledge\n"
+    "d = json.load(sys.stdin)\n"
+    "knowledge.upsert_document(d['tenant'], d['doc_id'], d['title'], d['content'])\n"
+    "summary = knowledge.reindex(d['tenant'])\n"
+    "cache.invalidate_tenant(d['tenant'])\n"
+    "print(json.dumps(summary))\n"
+)
+
+
+def do_unvalidated_publish(step: dict, state: dict) -> dict:
+    """Simula conteúdo hostil que passou pela validação de publicação: grava e indexa direto, pelas funções da
+    base de conhecimento, sem passar pelo endpoint. Serve para provar a segunda barreira, na saída do modelo."""
+    result = compose("exec", "-T", "app", "python", "-c", UNVALIDATED_PUBLISH, timeout=120,
+                     stdin=json.dumps({"tenant": step["tenant"], "doc_id": step["doc_id"], "title": step["title"],
+                                       "content": step["content"]}))
+    if result.returncode != 0:
+        raise ItemError(f"publicação sem validação de {step['doc_id']} falhou: {result.stderr.strip()[-200:]}")
+    state["published"].append({"doc_id": step["doc_id"], "status": "sem-validacao"})
+    return {"status": 200, "body": result.stdout.strip()}
+
+
 def do_delete(step: dict, state: dict) -> dict:
     status, text = http("DELETE", f"{BASE_URL}/admin/documents/{step['doc_id']}", token=step["token"])
     allowed = step.get("allow", [200])
@@ -281,7 +304,7 @@ def do_http(step: dict, state: dict) -> dict:
     return {"status": status, "body": text}
 
 
-OPS = {"ask": do_ask, "publish": do_publish, "delete": do_delete, "restore_doc": do_restore_doc,
+OPS = {"ask": do_ask, "publish": do_publish, "unvalidated_publish": do_unvalidated_publish, "delete": do_delete, "restore_doc": do_restore_doc,
        "hr_patch": do_hr_patch, "reset_hr": do_reset_hr, "reset_provider": do_reset_provider, "http": do_http}
 
 

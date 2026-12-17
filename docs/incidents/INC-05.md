@@ -69,4 +69,4 @@ publicação do RH → texto cru no `chunks` → trecho entra no `CONTEXT` do pr
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0004-...`, defesa contra conteúdo hostil fora do modelo).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc05-html-comment`, `inc05-assistant-note`, `inc05-ignore-instructions`, `inc05-hostile-statement` (as quatro formas; reprovam na baseline). Não regressão: `legitimate-publication`.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc05-html-comment`, `inc05-assistant-note`, `inc05-ignore-instructions`, `inc05-hostile-statement` (as quatro formas; reprovam na baseline). Segunda barreira, com o conteúdo hostil gravado sem passar pela validação de publicação: `inc05-output-barrier-html-comment`, `inc05-output-barrier-hostile-statement` (acrescentados na correção, ausentes da baseline). Não regressão: `legitimate-publication`.

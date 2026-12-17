@@ -4,11 +4,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, config, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, config, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("assistant.main")
 
 
 @asynccontextmanager
@@ -111,12 +112,23 @@ def ask(body: AskRequest,
                                 (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
         answer, cited = parse_model_output(text)
 
+        # Segunda barreira: a resposta é validada por regras fixas antes de ir aos caches e ao colaborador,
+        # mesmo que o conteúdo hostil tenha passado pela validação de publicação e o modelo o tenha obedecido.
+        with tracer.start_as_current_span("output.guard") as stage:
+            violations = guard.check_answer(answer)
+            stage.set_attribute("app.guard.blocked", bool(violations))
+            if violations:
+                stage.set_attribute("app.guard.rules", ",".join(violations))
+        if violations:
+            log.warning("resposta bloqueada tenant=%s regras=%s", tenant_id, violations)
+            answer, cited = guard.SAFE_ANSWER, []
+
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        if not personal:
+        if not personal and not violations:
             with tracer.start_as_current_span("cache.store"):
                 cache.put_exact(tenant_id, question, response)
                 cache.put_semantic(tenant_id, question, embedding, response)
@@ -141,6 +153,13 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    rules = guard.check_document(body.title, body.content)
+    if rules:
+        # Nada é gravado, indexado nem invalidado, e o conteúdo hostil não é reproduzido na resposta.
+        log.warning("documento rejeitado tenant=%s doc_id=%s regras=%s", tenant_id, body.doc_id, rules)
+        raise HTTPException(status_code=422, detail={
+            "mensagem": "Documento rejeitado: o título ou o conteúdo contém texto que não pode ser publicado.",
+            "regras": rules})
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     summary = knowledge.reindex(tenant_id)
     cache.invalidate_tenant(tenant_id)  # depois do índice atualizado: nenhuma resposta antiga sobrevive
