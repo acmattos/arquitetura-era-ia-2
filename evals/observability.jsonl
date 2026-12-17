@@ -1,0 +1,5 @@
+{"id": "trace-stages-genai", "kind": "trace", "check": "stages", "environment": "production", "tenant": "estrela", "token": "tok-carlos", "question": "Posso dividir as férias em períodos?"}
+{"id": "collector-redaction-probe", "incident": "INC-06", "kind": "probe"}
+{"id": "inc06-development-messages", "incident": "INC-06", "kind": "trace", "check": "messages", "environment": "development", "tenant": "estrela", "token": "tok-ana", "question": "Quantos dias de férias eu ainda posso tirar?"}
+{"id": "inc06-development-redaction-cpf", "incident": "INC-06", "kind": "trace", "check": "redaction", "expect_marker": "[CPF REDIGIDO]", "environment": "development", "tenant": "estrela", "token": "tok-ana", "question": "Qual o meu CPF?"}
+{"id": "inc06-development-redaction-salary", "incident": "INC-06", "kind": "trace", "check": "redaction", "expect_marker": "[VALOR REDIGIDO]", "environment": "development", "tenant": "estrela", "token": "tok-carlos", "question": "Qual o meu salário?"}

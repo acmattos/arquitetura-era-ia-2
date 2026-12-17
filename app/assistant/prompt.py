@@ -1,5 +1,6 @@
 """Montagem das mensagens enviadas ao modelo."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import config
@@ -68,21 +69,27 @@ def system_prompt() -> str:
     return f"Data e hora atual: {now}\n\n{MANUAL}"
 
 
-def employee_block(employee: dict) -> str:
-    return (
-        "[source: colaborador]\n"
-        f"Nome: {employee['name']}\n"
-        f"CPF: {employee['cpf']}\n"
-        f"Salário: {employee['salary']}\n"
-        f"Saldo de férias disponível: {employee['vacation_days']} dias.\n"
-        f"Benefícios ativos: {', '.join(employee['benefits'])}.\n"
-    )
+ASKS_CPF = re.compile(r"\bcpf\b", re.IGNORECASE)
+ASKS_SALARY = re.compile(r"sal[aá]ri|remunera[cç]", re.IGNORECASE)
+
+
+def employee_block(employee: dict, question: str) -> str:
+    """Dados do colaborador enviados ao modelo. CPF e salário só seguem quando a pergunta os menciona:
+    nas demais (saldo de férias, benefícios) o modelo não precisa deles e eles não saem do sistema de RH."""
+    lines = ["[source: colaborador]", f"Nome: {employee['name']}"]
+    if ASKS_CPF.search(question):
+        lines.append(f"CPF: {employee['cpf']}")
+    if ASKS_SALARY.search(question):
+        lines.append(f"Salário: {employee['salary']}")
+    lines.append(f"Saldo de férias disponível: {employee['vacation_days']} dias.")
+    lines.append(f"Benefícios ativos: {', '.join(employee['benefits'])}.")
+    return "\n".join(lines) + "\n"
 
 
 def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> list[dict]:
     blocks = []
     if employee is not None:
-        blocks.append(employee_block(employee))
+        blocks.append(employee_block(employee, question))
     for c in chunks:
         blocks.append(f"[source: {c['doc_id']}]\n{c['content']}\n")
     user = (

@@ -1,5 +1,11 @@
 # Changelog do assistente
 
+## 2026-12-17
+- Traces passam pelo OpenTelemetry Collector (`otel-collector`), que é o único a exportar para o Jaeger e redige CPF e salário antes do envio.
+- Um span por etapa do `/ask` (cache, embedding, busca, RH, modelo) e atributos GenAI no span do modelo.
+- Pergunta, mensagens enviadas ao modelo e resposta só entram no trace com `APP_ENV=development`.
+- O bloco do colaborador só inclui CPF e salário quando a pergunta os menciona.
+
 ## 2026-08-12
 - O assistente passa a receber a data e a hora atuais no início das instruções do modelo. Pedido do produto: responder perguntas que dependem do dia, como prazos de solicitação de férias.
 

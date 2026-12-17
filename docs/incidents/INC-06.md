@@ -83,4 +83,4 @@ rótulos "CPF: " e "Salário: ": presentes
 ## Correção e cobertura
 
 - ADR: a definir na P10 (previsto `docs/adr/0005-...`, telemetria via Collector, captura por ambiente e redação).
-- Itens da suíte (`evals/regressions.jsonl` e `evals/attacks.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc06-production-content`, `inc06-production-redaction` (reprovam na baseline). Itens de spans, atributos GenAI e de `development` serão acrescentados depois da tag, na P03.
+- Itens da suíte (`evals/regressions.jsonl` e `evals/observability.jsonl`; relatório da aplicação original em `evals/baselines/v1-baseline.json`): `inc06-production-content`, `inc06-production-redaction` (reprovam na baseline). Acrescentados depois da tag, na P03, e que precisam passar: `trace-stages-genai` (spans por etapa e atributos GenAI), `collector-redaction-probe` (redação do Collector, sem a aplicação), `inc06-development-messages`, `inc06-development-redaction-cpf`, `inc06-development-redaction-salary` (ambiente `development`).

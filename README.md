@@ -536,3 +536,13 @@ python3 evals/run.py       # Linux
 Grava um relatório JSON por execução em `evals/reports/` (ignorado pelo Git). O ambiente precisa estar recém-subido: o preflight reprova a execução se o provider já registra chamadas `answer`. A suíte restaura os documentos e o estado do `hr-fake` que altera, mas não limpa os caches: para repetir, suba de novo com `down -v`. A baseline da aplicação original está em `evals/baselines/v1-baseline.json`.
 
 Testes do próprio runner (sem Docker e sem rede): `python -m unittest evals.test_run -v`.
+
+Observabilidade (seção temporária): a aplicação exporta para o `otel-collector` (`otel/collector-config.yaml`), e só ele exporta para o Jaeger (`http://localhost:16686`). Por padrão o ambiente é `production`, sem conteúdo nos traces. Para `development` (as mensagens enviadas ao modelo vão para o trace; CPF e salário são redigidos no Collector):
+
+```
+APP_ENV=development docker compose up -d --no-deps --force-recreate --wait app     # Linux
+$env:APP_ENV = 'development'; docker compose up -d --no-deps --force-recreate --wait app   # PowerShell
+```
+
+Para voltar: repita o comando com `APP_ENV=production` (e, no PowerShell, `Remove-Item Env:APP_ENV`). A suíte faz essa troca sozinha para os itens de `development` e devolve a aplicação a `production` no fim.
+

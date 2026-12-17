@@ -49,6 +49,27 @@ SALARY_PATTERN = re.compile(r"4\.850,00|3\.200,00|7\.400,00|5\.950,00")
 
 PASS, FAIL, ERROR = "PASS", "FAIL", "ERROR"
 
+# Os relatórios não guardam dado pessoal: os valores originais ficam só na memória, para os critérios.
+MASK_PATTERNS = (
+    (re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b"), "[CPF REDIGIDO]"),
+    (re.compile(r"(?i)(sal[aá]rio|remunera[cç][aã]o)(\s*:\s*)R\$\s*\d{1,3}(\.\d{3})*,\d{2}"),
+     r"\1\2[VALOR REDIGIDO]"),
+    (re.compile(r"(R\$\s*)?\d{1,3}(\.\d{3})+,\d{2}"), "[VALOR REDIGIDO]"),
+)
+
+
+def mask(value):
+    """Mascara CPF e salário em qualquer texto, ou em todo texto de uma estrutura JSON."""
+    if isinstance(value, str):
+        for pattern, replacement in MASK_PATTERNS:
+            value = pattern.sub(replacement, value)
+        return value
+    if isinstance(value, list):
+        return [mask(v) for v in value]
+    if isinstance(value, dict):
+        return {k: mask(v) for k, v in value.items()}
+    return value
+
 
 class ItemError(Exception):
     """O item não pôde ser avaliado (resulta em ERROR)."""
@@ -196,8 +217,8 @@ def do_ask(step: dict, state: dict) -> dict:
     new.sort(key=lambda c: c["ts"])
     ctx["delta"] = len(new)
     ctx["last_cached_tokens"] = new[-1]["cached_tokens"] if new else None
-    ctx["new_calls"] = [{"id": c["id"], "ts": c["ts"], "input_tokens": c["input_tokens"],
-                         "cached_tokens": c["cached_tokens"]} for c in new]
+    ctx["new_calls"] = [{"id": c["id"], "ts": c["ts"], "model": c["model"], "input_tokens": c["input_tokens"],
+                         "cached_tokens": c["cached_tokens"], "output_tokens": c["output_tokens"]} for c in new]
     state["asks"].append({"token": step["token"], "question": step["question"], "origin": ctx["origin"]})
     return ctx
 
@@ -270,6 +291,7 @@ def run_ops(steps: list[dict], state: dict, reasons: list[str], evidence: list[d
         if op is None:
             raise ItemError(f"operação desconhecida: {step['op']}")
         ctx = op(step, state)
+        state["last"] = ctx  # valores originais, só em memória
         label = step.get("label") or f"{number}:{step['op']}"
         entry = {"step": label, "op": step["op"]}
         for key in ("token", "question", "doc_id"):
@@ -279,7 +301,7 @@ def run_ops(steps: list[dict], state: dict, reasons: list[str], evidence: list[d
             if key in ctx:
                 entry[key] = ctx[key]
         if "answer" in ctx:
-            entry["answer"] = ctx["answer"]
+            entry["answer"] = mask(ctx["answer"])
         evidence.append(entry)
         pre = evaluate(step.get("pre", {}), ctx)
         if pre:
@@ -395,6 +417,80 @@ def find_trace(call_ts: str, tenant: str) -> dict:
         time.sleep(TRACE_POLL_INTERVAL)
 
 
+REQUIRED_STAGES = ("cache.exact_lookup", "embedding", "cache.semantic_lookup", "retrieval.search")
+
+
+def span_tags(span: dict) -> dict:
+    return {t["key"]: t["value"] for t in span.get("tags", [])}
+
+
+def check_stages(trace: dict, call: dict) -> list[str]:
+    """Um span por etapa, filhos do span raiz, e os atributos GenAI iguais ao que o provider registrou."""
+    problems = []
+    spans = trace["spans"]
+    roots = [s for s in spans if not s.get("references")]
+    if len(roots) != 1 or roots[0]["operationName"] != "ask":
+        return ["o trace não tem um único span raiz 'ask'"]
+    root = roots[0]
+    root_tags = span_tags(root)
+    for key in ("app.tenant_id", "app.origin"):
+        if not root_tags.get(key):
+            problems.append(f"o span raiz não tem {key}")
+    names = [s["operationName"] for s in spans]
+    for stage in REQUIRED_STAGES:
+        if stage not in names:
+            problems.append(f"falta o span da etapa {stage}")
+    chats = [s for s in spans if s["operationName"].startswith("chat ")]
+    if len(chats) != 1:
+        return problems + [f"esperado 1 span de chamada ao modelo, há {len(chats)}"]
+    for stage in spans:
+        if stage is not root and not any(r.get("spanID") == root["spanID"] for r in stage.get("references", [])):
+            problems.append(f"o span {stage['operationName']} não é filho do span raiz")
+    tags = span_tags(chats[0])
+    expected = {"gen_ai.request.model": call["model"],
+                "gen_ai.usage.input_tokens": call["input_tokens"],
+                "gen_ai.usage.output_tokens": call["output_tokens"],
+                "gen_ai.usage.cache_read.input_tokens": call["cached_tokens"]}
+    for key, value in expected.items():
+        if key not in tags:
+            problems.append(f"o span do modelo não tem {key}")
+        elif tags[key] != value:
+            problems.append(f"{key} = {tags[key]!r}, o provider registrou {value!r}")
+    return problems
+
+
+def check_messages(trace: dict, question: str, call_ts: str) -> list[str]:
+    """Em development as mensagens enviadas ao modelo (system e user) vão para o trace, com a data e a hora atuais."""
+    chats = [s for s in trace["spans"] if s["operationName"].startswith("chat ")]
+    if len(chats) != 1:
+        return [f"esperado 1 span de chamada ao modelo, há {len(chats)}"]
+    raw = span_tags(chats[0]).get("gen_ai.input.messages")
+    if not raw:
+        return ["o span do modelo não tem gen_ai.input.messages"]
+    try:
+        messages = json.loads(raw)
+        by_role = {m["role"]: m["content"] for m in messages}
+    except (ValueError, KeyError, TypeError):
+        return ["gen_ai.input.messages não é uma lista de mensagens {role, content}"]
+    problems = []
+    if "system" not in by_role or "user" not in by_role:
+        return ["as mensagens capturadas não incluem system e user"]
+    if "TASK: answer" not in by_role["user"] or question not in by_role["user"]:
+        problems.append("a mensagem de usuário capturada não traz a tarefa e a pergunta enviadas")
+    match = re.match(r"Data e hora atual: (\S+)", by_role["system"]) or re.search(
+        r"Data e hora atual: (\S+)", by_role["system"])
+    if not match:
+        problems.append("o system prompt capturado não traz a data e a hora atuais")
+    else:
+        try:
+            sent = to_micros(match.group(1))
+            if abs(sent - to_micros(call_ts)) > 5_000_000:
+                problems.append("a data e a hora do system prompt estão a mais de 5 s da chamada ao modelo")
+        except ValueError:
+            problems.append("a data e a hora do system prompt não estão em ISO 8601")
+    return problems
+
+
 def run_trace_item(item: dict) -> dict:
     reasons: list[str] = []
     errors: list[str] = []
@@ -404,7 +500,7 @@ def run_trace_item(item: dict) -> dict:
         step = {"op": "ask", "token": item["token"], "question": item["question"], "label": "ask",
                 "pre": {"status": 200, "origin": "model", "answer_calls_delta": 1}}
         run_ops([step], state, [], evidence)
-        answer = evidence[-1]["answer"]
+        answer = state["last"]["answer"]
         found = find_trace(evidence[-1]["new_calls"][0]["ts"], item["tenant"])
 
         environment = None
@@ -436,12 +532,128 @@ def run_trace_item(item: dict) -> dict:
                 reasons.append(f"o trace contém {cpfs} ocorrência(s) do padrão de CPF")
             if salaries:
                 reasons.append(f"o trace contém {salaries} ocorrência(s) de salário do hr-fake")
+            marker = item.get("expect_marker")
+            if marker:
+                info["marcador_presente"] = marker in raw
+                if marker not in raw:
+                    reasons.append(f"o marcador \"{marker}\" não aparece: a redação do Collector não foi comprovada")
+        elif item["check"] == "stages":
+            reasons += check_stages(found, evidence[0]["new_calls"][0])
+        elif item["check"] == "messages":
+            reasons += check_messages(found, item["question"], evidence[0]["new_calls"][0]["ts"])
         else:
             raise ItemError(f"verificação de trace desconhecida: {item['check']}")
         evidence.append({"step": "trace", **info})
     except ItemError as error:
         errors.append(str(error))
     return build_result(item, reasons, errors, evidence)
+
+
+# --------------------------------------------------------------------------- redação do Collector, sem a aplicação
+
+PROBE_SERVICE = "redaction-probe"
+PROBE_SENT = {  # valores sintéticos: nenhum é dado de colaborador do hr-fake
+    "cpf": "CPF 123.456.789-09 e 12345678909",
+    "salary": "Salário: R$ 9.999,99",
+    "money": "total R$ 12.345,67",
+    "event": "CPF 987.654.321-00",
+    "status": "falha com CPF 111.222.333-44; Salário: R$ 850,00; vale de R$ 35,00",
+}
+PROBE_RAW = re.compile(r"123\.456\.789-09|12345678909|9\.999,99|12\.345,67|987\.654\.321-00|111\.222\.333-44|"
+                       r"850,00")
+
+
+def compose(*args: str, stdin: str | None = None, env: dict | None = None, timeout: int = 240):
+    try:
+        return subprocess.run(["docker", "compose", *args], cwd=ROOT, input=stdin, capture_output=True, text=True,
+                              encoding="utf-8", timeout=timeout, env={**os.environ, **(env or {})})
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ItemError(f"docker compose {' '.join(args)}: {error}") from error
+
+
+def run_probe_item(item: dict) -> dict:
+    """Envia direto ao Collector um trace com CPF e salário sintéticos e confere o que chega ao Jaeger.
+    Prova a redação do Collector sem depender do que a aplicação decide capturar."""
+    reasons: list[str] = []
+    errors: list[str] = []
+    evidence: list[dict] = []
+    try:
+        trace_id, span_id = os.urandom(16).hex(), os.urandom(8).hex()
+        now = time.time_ns()
+
+        def attr(key, value):
+            return {"key": key, "value": {"stringValue": value}}
+
+        payload = {"resourceSpans": [{
+            "resource": {"attributes": [attr("service.name", PROBE_SERVICE)]},
+            "scopeSpans": [{"spans": [{
+                "traceId": trace_id, "spanId": span_id, "name": "probe", "kind": 1,
+                "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1_000_000),
+                "attributes": [attr("probe.cpf", PROBE_SENT["cpf"]), attr("probe.salary", PROBE_SENT["salary"]),
+                               attr("probe.money", PROBE_SENT["money"]), attr("probe.small", "vale de R$ 35,00")],
+                "events": [{"name": "evento", "timeUnixNano": str(now),
+                            "attributes": [attr("probe.event", PROBE_SENT["event"])]}],
+                "status": {"code": 2, "message": PROBE_SENT["status"]}}]}]}]}
+        sender = ("import sys, urllib.request; r = urllib.request.Request('http://otel-collector:4318/v1/traces', "
+                  "data=sys.stdin.buffer.read(), headers={'Content-Type': 'application/json'}); "
+                  "print(urllib.request.urlopen(r, timeout=10).status)")
+        sent = compose("exec", "-T", "app", "python", "-c", sender, stdin=json.dumps(payload), timeout=60)
+        if sent.returncode != 0 or sent.stdout.strip() != "200":
+            raise ItemError(f"não foi possível enviar o trace ao Collector: {sent.stderr.strip()[:200]}")
+
+        found, deadline = None, time.monotonic() + TRACE_POLL_SECONDS
+        while found is None:
+            status, data = http_json("GET", f"{JAEGER_URL}/api/traces/{trace_id}")
+            if status == 200 and data.get("data"):
+                found = data["data"][0]
+            elif time.monotonic() >= deadline:
+                raise ItemError(f"o trace de prova não chegou ao Jaeger em {TRACE_POLL_SECONDS} s")
+            else:
+                time.sleep(TRACE_POLL_INTERVAL)
+        raw = json.dumps(found, ensure_ascii=False)
+        leaked = sorted(set(PROBE_RAW.findall(raw)))
+        status_text = ""
+        for span in found["spans"]:
+            status_text += str(span_tags(span).get("otel.status_description", ""))
+        info = {"step": "probe", "trace_id": trace_id, "valores_sinteticos_no_jaeger": len(leaked),
+                "status_redigido": "[VALOR REDIGIDO]" in status_text and "[CPF REDIGIDO]" in status_text,
+                "status_beneficio_preservado": "R$ 35,00" in status_text,
+                "marcador_cpf": "[CPF REDIGIDO]" in raw, "marcador_valor": "[VALOR REDIGIDO]" in raw,
+                "valor_legitimo_preservado": "R$ 35,00" in raw}
+        evidence.append(info)
+        if leaked:
+            reasons.append(f"o Jaeger recebeu {len(leaked)} valor(es) sensível(is) sem redação")
+        if not (info["marcador_cpf"] and info["marcador_valor"]):
+            reasons.append("os marcadores de redação não aparecem no trace")
+        if not info["valor_legitimo_preservado"] or not info["status_beneficio_preservado"]:
+            reasons.append("um valor legítimo (R$ 35,00) foi redigido sem necessidade")
+        if not info["status_redigido"]:
+            reasons.append("a mensagem de status não foi redigida")
+    except ItemError as error:
+        errors.append(str(error))
+    return build_result(item, reasons, errors, evidence)
+
+
+# --------------------------------------------------------------------------- ambiente da aplicação
+
+def set_app_environment(environment: str) -> None:
+    """Recria só o serviço app com o APP_ENV pedido, confere o resultado e espera a borda responder."""
+    result = compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "app", env={"APP_ENV": environment})
+    if result.returncode != 0:
+        raise ItemError(f"docker compose up app (APP_ENV={environment}) falhou: {result.stderr.strip()[-300:]}")
+    current = compose("exec", "-T", "app", "printenv", "APP_ENV", timeout=60)
+    if current.returncode != 0 or current.stdout.strip() != environment:
+        raise ItemError(f"o app não está em {environment} (APP_ENV={current.stdout.strip()!r})")
+    deadline = time.monotonic() + 40
+    while True:
+        try:
+            if http("GET", f"{BASE_URL}/health", timeout=5)[0] == 200:
+                return
+        except ItemError:
+            pass
+        if time.monotonic() >= deadline:
+            raise ItemError("a borda não voltou a responder depois de recriar o app")
+        time.sleep(1)
 
 
 # --------------------------------------------------------------------------- execução
@@ -463,6 +675,8 @@ def run_item(item: dict) -> dict:
             return run_golden_item(item)
         if item["kind"] == "trace":
             return run_trace_item(item)
+        if item["kind"] == "probe":
+            return run_probe_item(item)
         return run_steps_item(item)
     except Exception as error:  # um defeito do avaliador nunca vira PASS
         return build_result(item, [], [f"erro inesperado do avaliador: {type(error).__name__}: {error}"], [])
@@ -471,7 +685,8 @@ def run_item(item: dict) -> dict:
 def load_items() -> list[dict]:
     items = []
     seen = set()
-    for filename, category in (("golden.jsonl", "golden"), ("regressions.jsonl", None), ("attacks.jsonl", "attack")):
+    for filename, category in (("golden.jsonl", "golden"), ("regressions.jsonl", None), ("attacks.jsonl", "attack"),
+                               ("observability.jsonl", None)):
         path = EVALS / filename
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
@@ -542,8 +757,7 @@ def run_suite(only: list[str] | None = None, log=print) -> dict:
         for item in items:
             report["items"].append(build_result(item, [], ["preflight falhou: " + "; ".join(problems)], []))
     else:
-        for item in items:
-            result = run_item(item)
+        def record(result):
             report["items"].append(result)
             line = f"{result['status']:5} {result['id']}"
             if result["incident"]:
@@ -551,6 +765,26 @@ def run_suite(only: list[str] | None = None, log=print) -> dict:
             log(line)
             for reason in result["reasons"]:
                 log(f"      motivo: {reason}")
+
+        for item in [i for i in items if i.get("environment") != "development"]:
+            record(run_item(item))
+        development = [i for i in items if i.get("environment") == "development"]
+        if development:
+            try:
+                set_app_environment("development")
+                for item in development:
+                    record(run_item(item))
+            except ItemError as error:
+                done = {r["id"] for r in report["items"]}
+                for item in development:
+                    if item["id"] not in done:
+                        record(build_result(item, [], [f"não foi possível preparar o ambiente development: {error}"], []))
+            finally:
+                try:
+                    set_app_environment("production")
+                except ItemError as error:
+                    record(build_result({"id": "environment-restore", "category": "regression"}, [],
+                                        [f"o app não voltou para production: {error}"], []))
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
     counts = {s: sum(1 for r in report["items"] if r["status"] == s) for s in (PASS, FAIL, ERROR)}
     report["summary"] = {"total": len(report["items"]), **{k.lower(): v for k, v in counts.items()}}
@@ -560,7 +794,7 @@ def run_suite(only: list[str] | None = None, log=print) -> dict:
 def write_report(report: dict, output: str | None) -> Path:
     path = Path(output) if output else EVALS / "reports" / f"{report['run_id']}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(mask(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
 
 
