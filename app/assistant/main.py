@@ -60,9 +60,16 @@ def ask(body: AskRequest,
         if config.CAPTURE_CONTENT:
             span.set_attribute("app.question", question)
 
-        with tracer.start_as_current_span("cache.exact_lookup") as stage:
-            cached = cache.get_exact(tenant_id, question)
-            stage.set_attribute("app.cache.hit", cached is not None)
+        # Pergunta pessoal (saldo, benefícios do próprio colaborador) depende de quem pergunta e do momento:
+        # nem lê nem grava os caches de resposta, que são por empresa e valem para todos os colaboradores.
+        personal = hr.is_personal(question)
+        span.set_attribute("app.personal", personal)
+
+        cached = None
+        if not personal:
+            with tracer.start_as_current_span("cache.exact_lookup") as stage:
+                cached = cache.get_exact(tenant_id, question)
+                stage.set_attribute("app.cache.hit", cached is not None)
         if cached is not None:
             span.set_attribute("app.origin", "exact_cache")
             return {**cached, "origin": "exact_cache"}
@@ -71,9 +78,11 @@ def ask(body: AskRequest,
             stage.set_attribute("gen_ai.operation.name", "embeddings")
             stage.set_attribute("gen_ai.request.model", config.EMBEDDING_MODEL)
             embedding = llm.embed([question])[0]
-        with tracer.start_as_current_span("cache.semantic_lookup") as stage:
-            semantic = cache.get_semantic(tenant_id, embedding)
-            stage.set_attribute("app.cache.hit", semantic is not None)
+        semantic = None
+        if not personal:
+            with tracer.start_as_current_span("cache.semantic_lookup") as stage:
+                semantic = cache.get_semantic(tenant_id, embedding)
+                stage.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
             response, similarity = semantic
             span.set_attribute("app.origin", "semantic_cache")
@@ -81,7 +90,7 @@ def ask(body: AskRequest,
             return {**response, "origin": "semantic_cache"}
 
         employee = None
-        if x_employee_id and hr.is_personal(question):
+        if x_employee_id and personal:
             with tracer.start_as_current_span("hr.employee_lookup") as stage:
                 employee = hr.get_employee(tenant_id, x_employee_id)
                 stage.set_attribute("app.hr.found", employee is not None)
@@ -107,9 +116,10 @@ def ask(body: AskRequest,
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        with tracer.start_as_current_span("cache.store"):
-            cache.put_exact(tenant_id, question, response)
-            cache.put_semantic(tenant_id, question, embedding, response)
+        if not personal:
+            with tracer.start_as_current_span("cache.store"):
+                cache.put_exact(tenant_id, question, response)
+                cache.put_semantic(tenant_id, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
